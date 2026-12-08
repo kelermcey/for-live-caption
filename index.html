@@ -391,8 +391,9 @@
         <div class="field">
           <label for="modelSelect">即時轉錄模型</label>
           <select id="modelSelect">
-            <option value="models/gemini-3.5-transcribe-live" selected>gemini-3.5-transcribe-live（純逐字稿推薦）</option>
-            <option value="models/gemini-4-live">gemini-4-live（通用即時模型）</option>
+            <option value="models/gemini-2.5-flash-native-audio-preview-09-2025" selected>gemini-2.5-flash-native-audio（推薦）</option>
+            <option value="models/gemini-live-2.5-flash-preview">gemini-live-2.5-flash-preview</option>
+            <option value="models/gemini-2.0-flash-exp">gemini-2.0-flash-exp（備用）</option>
           </select>
         </div>
         <div class="field">
@@ -755,21 +756,20 @@
       ws = new WebSocket(wsUrl);
 
       ws.onopen = () => {
-        const transcriptionConfig = {
-          languageCodes: [], // 留空 = 自動偵測中英夾雜（Code-Switching）
-          mode: 'VERBATIM'   // 逐段定案模式，確保舊的定案句子絕對不會回頭亂跳
-        };
-        if (vocab.length > 0) {
-          transcriptionConfig.customVocabulary = vocab;
-        }
+        const vocabPrompt = vocab.length > 0
+          ? `你是一個純靜音的課堂逐字稿記錄器，絕對不要主動回答或插話。課程專有名詞參考：${vocab.join('、')}。`
+          : '你是一個純靜音的課堂逐字稿記錄器，絕對不要主動回答或插話。';
 
         const setupMsg = {
           setup: {
             model: modelName,
             generationConfig: {
-              responseModalities: ['TEXT']
+              responseModalities: ['AUDIO']
             },
-            inputAudioTranscription: transcriptionConfig
+            systemInstruction: {
+              parts: [{ text: vocabPrompt }]
+            },
+            inputAudioTranscription: {}
           }
         };
         ws.send(JSON.stringify(setupMsg));
@@ -832,6 +832,9 @@
 
       ws.onclose = (ev) => {
         clearTimeout(reconnectTimeout);
+        if (ev.reason) {
+          previewText.textContent = `伺服器訊息 (${ev.code})：${ev.reason}`;
+        }
         if (isRecording && !isManualStop) {
           // 非預期斷線，2 秒後嘗試自動重連
           setStatus('reconnecting', `斷線 (${ev.code})，重連中...`);
