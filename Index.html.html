@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Gemini 字幕" />
+  <title>Gemini 即時懸浮字幕（雙區分離版）</title>
+  <style>
+    :root {
+      --bg-main: #0e1015;
+      --bg-panel: #161922;
+      --bg-preview: #12151d;
+      --border: #262b38;
+      --text-final: #f3f4f6;
+      --text-time: #6b7280;
+      --text-interim: #9ca3af;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --danger: #ef4444;
+      --danger-hover: #dc2626;
+      --success: #10b981;
+      --warning: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      background: var(--bg-main);
+      color: var(--text-final);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro TC", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      overflow: hidden;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      width: 100%;
+    }
+
+    /* 頂部控制列 */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .status-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--text-time);
+      flex-shrink: 0;
+      transition: background 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .dot.live {
+      background: var(--success);
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
+      animation: pulse 1.6s infinite;
+    }
+
+    .dot.reconnecting {
+      background: var(--warning);
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.6);
+    }
+
+    .dot.error {
+      background: var(--danger);
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+
+    .status-text {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .timer {
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+      color: var(--text-interim);
+      margin-left: 2px;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #fff;
+      background: #272d3d;
+      transition: background 0.15s ease, transform 0.08s ease;
+      white-space: nowrap;
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    button.primary {
+      background: var(--accent);
+    }
+    button.primary:hover {
+      background: var(--accent-hover);
+    }
+
+    button.danger {
+      background: var(--danger);
+    }
+    button.danger:hover {
+      background: var(--danger-hover);
+    }
+
+    button.ghost {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: #d1d5db;
+    }
+    button.ghost:hover {
+      background: #1f2432;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* 可收合設定抽屜 */
+    .settings-drawer {
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      flex-shrink: 0;
+    }
+
+    .settings-drawer.collapsed {
+      display: none;
+    }
+
+    .field-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+      min-width: 140px;
+    }
+
+    .field label {
+      font-size: 11px;
+      color: var(--text-interim);
+      font-weight: 500;
+    }
+
+    input[type="text"],
+    input[type="password"],
+    select,
+    textarea {
+      width: 100%;
+      background: var(--bg-main);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      color: var(--text-final);
+      padding: 7px 9px;
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--accent);
+    }
+
+    textarea {
+      resize: none;
+      min-height: 46px;
+      line-height: 1.4;
+    }
+
+    .mini-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-interim);
+    }
+
+    .checkbox-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    /* 上半區：白字定案區（不晃動） */
+    .final-zone {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 14px 18px;
+      scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .empty-hint {
+      color: var(--text-time);
+      font-size: 14px;
+      line-height: 1.7;
+      text-align: center;
+      margin-top: 28px;
+      padding: 0 12px;
+    }
+
+    .segment {
+      margin-bottom: 10px;
+      line-height: 1.65;
+      font-size: 16px;
+      color: var(--text-final);
+      word-break: break-word;
+    }
+
+    .segment .ts {
+      font-size: 11px;
+      color: var(--text-time);
+      font-variant-numeric: tabular-nums;
+      margin-right: 6px;
+      user-select: none;
+    }
+
+    /* 下半區：灰字即時預覽區（固定高度，不擠壓上方） */
+    .preview-zone {
+      flex-shrink: 0;
+      background: var(--bg-preview);
+      border-top: 1px solid var(--border);
+      padding: 10px 14px;
+      min-height: 62px;
+      max-height: 92px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .preview-label {
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      color: var(--text-time);
+      margin-bottom: 3px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .preview-text {
+      font-size: 14px;
+      line-height: 1.45;
+      color: var(--text-interim);
+      font-style: italic;
+      word-break: break-word;
+    }
+
+    /* 底部工具列 */
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 12px;
+      background: var(--bg-panel);
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-interim);
+      flex-shrink: 0;
+    }
+
+    .footer-btns {
+      display: flex;
+      gap: 6px;
+    }
+
+    .footer button {
+      padding: 5px 9px;
+      font-size: 12px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 54px;
+      left: 50%;
+      transform: translateX(-50%) translateY(10px);
+      background: rgba(30, 41, 59, 0.95);
+      border: 1px solid #334155;
+      color: #f8fafc;
+      padding: 7px 14px;
+      border-radius: 20px;
+      font-size: 12px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 50;
+      white-space: nowrap;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- 頂部控制列 -->
+    <div class="topbar">
+      <div class="status-wrap">
+        <span id="statusDot" class="dot"></span>
+        <span id="statusText" class="status-text">待命中</span>
+        <span id="timerText" class="timer">00:00</span>
+      </div>
+      <div class="actions">
+        <button id="toggleSettingsBtn" class="ghost" title="展開或收合設定">設定</button>
+        <button id="startStopBtn" class="primary">開始錄音</button>
+      </div>
+    </div>
+
+    <!-- 設定抽屜（上課開始後可自動收合） -->
+    <div id="settingsDrawer" class="settings-drawer">
+      <div class="field-row">
+        <div class="field" style="flex: 1.4;">
+          <label for="apiKeyInput">Google AI Studio API Key（僅存於本機瀏覽器）</label>
+          <input id="apiKeyInput" type="password" placeholder="貼上 AIzaSy... 開頭的免費 API Key" autocomplete="off" />
+        </div>
+        <div class="field" style="flex: 1;">
+          <label for="courseNameInput">課程名稱（用於自動下載檔名）</label>
+          <input id="courseNameInput" type="text" placeholder="例如：初級會計學_Ch6" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="vocabInput">自訂課程詞彙（以逗號或換行分隔，協助精準辨識中英專有名詞）</label>
+        <textarea id="vocabInput" placeholder="例如：perpetual inventory, periodic inventory, weighted average, moving average, 試算表, 調整分錄"></textarea>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="modelSelect">即時轉錄模型</label>
+          <select id="modelSelect">
+            <option value="models/gemini-3.5-transcribe-live" selected>gemini-3.5-transcribe-live（純逐字稿推薦）</option>
+            <option value="models/gemini-4-live">gemini-4-live（通用即時模型）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="fontSizeSelect">定案區字體大小</label>
+          <select id="fontSizeSelect">
+            <option value="14">小 (14px)</option>
+            <option value="16" selected>中 (16px)</option>
+            <option value="19">大 (19px)</option>
+            <option value="22">特大 (22px)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="mini-row">
+        <label class="checkbox-label">
+          <input id="autoDownloadCheck" type="checkbox" checked />
+          停止錄音後自動下載定案逐字稿 (.txt)
+        </label>
+        <label class="checkbox-label">
+          <input id="showTimestampsCheck" type="checkbox" checked />
+          顯示時間戳記
+        </label>
+      </div>
+    </div>
+
+    <!-- 上半區：白字定案區 -->
+    <div id="finalZone" class="final-zone">
+      <div id="emptyHint" class="empty-hint">
+        <strong>白字定案區（不會亂跳）</strong><br />
+        點上方「開始錄音」後，老師講完停頓的定案句子會穩定顯示在這裡。<br />
+        按下「停止並下載」時，會自動將此區定案文字存成 .txt 檔。
+      </div>
+    </div>
+
+    <!-- 下半區：灰字即時預覽區 -->
+    <div class="preview-zone">
+      <div class="preview-label">
+        <span>即時預覽（辨識中，定案後移至上方）</span>
+        <span id="reconnectHint">每 9 分鐘自動續連</span>
+      </div>
+      <div id="previewText" class="preview-text">等待語音輸入...</div>
+    </div>
+
+    <!-- 底部工具列 -->
+    <div class="footer">
+      <span id="wordCount">定案段落：0</span>
+      <div class="footer-btns">
+        <button id="copyBtn" class="ghost" disabled>複製定案</button>
+        <button id="downloadBtn" class="ghost" disabled>下載 .txt</button>
+        <button id="clearBtn" class="ghost" disabled>清空</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    // ====== 狀態變數 ======
+    let isRecording = false;
+    let isManualStop = false;
+    let ws = null;
+    let mediaStream = null;
+    let audioCtx = null;
+    let processorNode = null;
+    let sourceNode = null;
+    let silenceGain = null;
+
+    let finalizedSegments = []; // [{ time: '11:05:12', text: '...' }]
+    let currentInterimText = '';
+    let startTimestamp = null;
+    let timerInterval = null;
+    let reconnectTimeout = null;
+    const RECONNECT_MS = 9 * 60 * 1000; // 每 9 分鐘無縫重連，避開 10 分鐘連線上限
+
+    // ====== DOM 元素 ======
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const timerText = document.getElementById('timerText');
+    const toggleSettingsBtn = document.getElementById('toggleSettingsBtn');
+    const startStopBtn = document.getElementById('startStopBtn');
+    const settingsDrawer = document.getElementById('settingsDrawer');
+
+    const apiKeyInput = document.getElementById('apiKeyInput');
+    const courseNameInput = document.getElementById('courseNameInput');
+    const vocabInput = document.getElementById('vocabInput');
+    const modelSelect = document.getElementById('modelSelect');
+    const fontSizeSelect = document.getElementById('fontSizeSelect');
+    const autoDownloadCheck = document.getElementById('autoDownloadCheck');
+    const showTimestampsCheck = document.getElementById('showTimestampsCheck');
+
+    const finalZone = document.getElementById('finalZone');
+    const emptyHint = document.getElementById('emptyHint');
+    const previewText = document.getElementById('previewText');
+    const wordCount = document.getElementById('wordCount');
+    const copyBtn = document.getElementById('copyBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const toastEl = document.getElementById('toast');
+
+    // ====== 載入本機記憶設定 ======
+    function loadSavedSettings() {
+      apiKeyInput.value = localStorage.getItem('gemini_caption_api_key') || '';
+      courseNameInput.value = localStorage.getItem('gemini_caption_course') || '';
+      vocabInput.value = localStorage.getItem('gemini_caption_vocab') || '';
+      const savedModel = localStorage.getItem('gemini_caption_model');
+      if (savedModel) modelSelect.value = savedModel;
+      const savedFont = localStorage.getItem('gemini_caption_font');
+      if (savedFont) fontSizeSelect.value = savedFont;
+      const savedAutoDl = localStorage.getItem('gemini_caption_autodl');
+      if (savedAutoDl !== null) autoDownloadCheck.checked = savedAutoDl === 'true';
+      const savedTs = localStorage.getItem('gemini_caption_ts');
+      if (savedTs !== null) showTimestampsCheck.checked = savedTs === 'true';
+
+      // 若已有 API Key，預設可稍微提示
+      applyFontSize();
+    }
+
+    function saveSettings() {
+      localStorage.setItem('gemini_caption_api_key', apiKeyInput.value.trim());
+      localStorage.setItem('gemini_caption_course', courseNameInput.value.trim());
+      localStorage.setItem('gemini_caption_vocab', vocabInput.value.trim());
+      localStorage.setItem('gemini_caption_model', modelSelect.value);
+      localStorage.setItem('gemini_caption_font', fontSizeSelect.value);
+      localStorage.setItem('gemini_caption_autodl', String(autoDownloadCheck.checked));
+      localStorage.setItem('gemini_caption_ts', String(showTimestampsCheck.checked));
+    }
+
+    [apiKeyInput, courseNameInput, vocabInput, modelSelect, fontSizeSelect, autoDownloadCheck, showTimestampsCheck]
+      .forEach(el => el.addEventListener('change', saveSettings));
+
+    fontSizeSelect.addEventListener('change', applyFontSize);
+    showTimestampsCheck.addEventListener('change', renderFinalSegments);
+
+    function applyFontSize() {
+      const size = fontSizeSelect.value + 'px';
+      document.querySelectorAll('.segment').forEach(el => el.style.fontSize = size);
+    }
+
+    toggleSettingsBtn.addEventListener('click', () => {
+      settingsDrawer.classList.toggle('collapsed');
+    });
+
+    // ====== Toast 提示 ======
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+    }
+
+    // ====== 狀態顯示 ======
+    function setStatus(state, text) {
+      statusDot.className = 'dot ' + (state || '');
+      statusText.textContent = text;
+    }
+
+    function formatTimeNow() {
+      const d = new Date();
+      return d.toTimeString().slice(0, 8);
+    }
+
+    function updateTimer() {
+      if (!startTimestamp) return;
+      const diffSec = Math.floor((Date.now() - startTimestamp) / 1000);
+      const mins = String(Math.floor(diffSec / 60)).padStart(2, '0');
+      const secs = String(diffSec % 60).padStart(2, '0');
+      timerText.textContent = `${mins}:${secs}`;
+    }
+
+    // ====== 渲染定案區 ======
+    function renderFinalSegments() {
+      if (finalizedSegments.length === 0) {
+        finalZone.innerHTML = '';
+        finalZone.appendChild(emptyHint);
+        emptyHint.style.display = 'block';
+        wordCount.textContent = '定案段落：0';
+        copyBtn.disabled = true;
+        downloadBtn.disabled = true;
+        clearBtn.disabled = true;
+        return;
+      }
+
+      emptyHint.style.display = 'none';
+      const showTs = showTimestampsCheck.checked;
+      const fontSize = fontSizeSelect.value + 'px';
+
+      const frag = document.createDocumentFragment();
+      finalizedSegments.forEach(seg => {
+        const div = document.createElement('div');
+        div.className = 'segment';
+        div.style.fontSize = fontSize;
+        if (showTs) {
+          const tsSpan = document.createElement('span');
+          tsSpan.className = 'ts';
+          tsSpan.textContent = `[${seg.time}]`;
+          div.appendChild(tsSpan);
+        }
+        div.appendChild(document.createTextNode(seg.text));
+        frag.appendChild(div);
+      });
+
+      finalZone.innerHTML = '';
+      finalZone.appendChild(frag);
+      finalZone.scrollTop = finalZone.scrollHeight;
+
+      wordCount.textContent = `定案段落：${finalizedSegments.length}`;
+      copyBtn.disabled = false;
+      downloadBtn.disabled = false;
+      clearBtn.disabled = false;
+    }
+
+    function appendFinalSegment(text) {
+      const cleaned = (text || '').trim();
+      if (!cleaned) return;
+      finalizedSegments.push({
+        time: formatTimeNow(),
+        text: cleaned
+      });
+      renderFinalSegments();
+    }
+
+    // ====== 匯出定案逐字稿 ======
+    function buildExportText() {
+      const course = courseNameInput.value.trim() || '未命名課程';
+      const dateStr = new Date().toLocaleString('zh-TW', { hour12: false });
+      const header = [
+        `課程：${course}`,
+        `時間：${dateStr}`,
+        `段落數：${finalizedSegments.length}`,
+        '========================================',
+        ''
+      ].join('\n');
+
+      const showTs = showTimestampsCheck.checked;
+      const body = finalizedSegments
+        .map(seg => showTs ? `[${seg.time}] ${seg.text}` : seg.text)
+        .join('\n');
+
+      return header + body + '\n';
+    }
+
+    function downloadTranscript(isAuto = false) {
+      if (finalizedSegments.length === 0) {
+        if (!isAuto) showToast('目前沒有可下載的定案文字');
+        return;
+      }
+
+      const content = buildExportText();
+      // 加入 UTF-8 BOM，確保 Windows 記事本、Mac、iPad 檔案 App 顯示繁體中文都不會亂碼
+      const blob = new Blob(['\uFEFF' + content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const stamp = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}`;
+      const safeCourse = (courseNameInput.value.trim() || '課堂逐字稿').replace(/[\\/:*?"<>|]/g, '_');
+      const filename = `${safeCourse}_${stamp}.txt`;
+
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      showToast(isAuto ? `已自動下載：${filename}` : `已下載：${filename}`);
+    }
+
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(buildExportText());
+        showToast('已複製全部定案逐字稿');
+      } catch (e) {
+        showToast('複製失敗，請改用下載按鈕');
+      }
+    });
+
+    downloadBtn.addEventListener('click', () => downloadTranscript(false));
+
+    clearBtn.addEventListener('click', () => {
+      if (isRecording) {
+        showToast('請先停止錄音再清空');
+        return;
+      }
+      finalizedSegments = [];
+      currentInterimText = '';
+      previewText.textContent = '等待語音輸入...';
+      renderFinalSegments();
+      showToast('已清空逐字稿');
+    });
+
+    // ====== 音訊處理：降採樣至 16kHz 16-bit PCM Mono ======
+    function downsampleTo16k(float32Buffer, inputSampleRate) {
+      if (inputSampleRate === 16000) {
+        return float32ToInt16(float32Buffer);
+      }
+      const ratio = inputSampleRate / 16000;
+      const newLength = Math.round(float32Buffer.length / ratio);
+      const result = new Int16Array(newLength);
+      let offsetResult = 0;
+      let offsetBuffer = 0;
+
+      while (offsetResult < result.length) {
+        const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
+        let accum = 0;
+        let count = 0;
+        for (let i = offsetBuffer; i < nextOffsetBuffer && i < float32Buffer.length; i++) {
+          accum += float32Buffer[i];
+          count++;
+        }
+        const sample = Math.max(-1, Math.min(1, count > 0 ? accum / count : 0));
+        result[offsetResult] = sample < 0 ? sample * 0x8000 : sample * 0x7FFF;
+        offsetResult++;
+        offsetBuffer = nextOffsetBuffer;
+      }
+      return result;
+    }
+
+    function float32ToInt16(float32Array) {
+      const out = new Int16Array(float32Array.length);
+      for (let i = 0; i < float32Array.length; i++) {
+        const s = Math.max(-1, Math.min(1, float32Array[i]));
+        out[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+      }
+      return out;
+    }
+
+    function int16ToBase64(int16Array) {
+      const bytes = new Uint8Array(int16Array.buffer);
+      let binary = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+      }
+      return btoa(binary);
+    }
+
+    // ====== WebSocket 連線至 Gemini Live API ======
+    function parseCustomVocabulary() {
+      const raw = vocabInput.value.trim();
+      if (!raw) return [];
+      return raw
+        .split(/[,，、\n]+/)
+        .map(s => s.trim())
+        .filter(Boolean)
+        .slice(0, 1000);
+    }
+
+    function connectWebSocket(isReconnect = false) {
+      const apiKey = apiKeyInput.value.trim();
+      const modelName = modelSelect.value;
+      const vocab = parseCustomVocabulary();
+
+      const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`;
+
+      setStatus(isReconnect ? 'reconnecting' : 'reconnecting', isReconnect ? '背景續連中...' : '連線中...');
+
+      ws = new WebSocket(wsUrl);
+
+      ws.onopen = () => {
+        const transcriptionConfig = {
+          languageCodes: [], // 留空 = 自動偵測中英夾雜（Code-Switching）
+          mode: 'VERBATIM'   // 逐段定案模式，確保舊的定案句子絕對不會回頭亂跳
+        };
+        if (vocab.length > 0) {
+          transcriptionConfig.customVocabulary = vocab;
+        }
+
+        const setupMsg = {
+          setup: {
+            model: modelName,
+            generationConfig: {
+              responseModalities: ['TEXT']
+            },
+            inputAudioTranscription: transcriptionConfig
+          }
+        };
+        ws.send(JSON.stringify(setupMsg));
+      };
+
+      ws.onmessage = async (event) => {
+        try {
+          let rawText = event.data;
+          if (rawText instanceof Blob) {
+            rawText = await rawText.text();
+          }
+          const data = JSON.parse(rawText);
+
+          // 初始化完成
+          if (data.setupComplete) {
+            setStatus('live', '即時轉錄中');
+            if (isReconnect) {
+              showToast('已自動續連新階段，錄音未中斷');
+            }
+            scheduleAutoReconnect();
+            return;
+          }
+
+          // 伺服器預告即將斷線 -> 立刻主動續連
+          if (data.goAway) {
+            if (isRecording && !isManualStop) {
+              triggerSeamlessReconnect();
+            }
+            return;
+          }
+
+          // 解析雙軌字幕
+          const sc = data.serverContent;
+          if (!sc) return;
+
+          // 1. 灰字即時預覽區（僅更新底部，不動上方定案區）
+          if (sc.interimInputTranscription && typeof sc.interimInputTranscription.text === 'string') {
+            currentInterimText = sc.interimInputTranscription.text;
+            previewText.textContent = currentInterimText || '聆聽中...';
+          }
+
+          // 2. 白字定案區（確認定稿後固定寫入上方）
+          if (sc.inputTranscription && typeof sc.inputTranscription.text === 'string') {
+            const finalStr = sc.inputTranscription.text.trim();
+            if (finalStr) {
+              appendFinalSegment(finalStr);
+              currentInterimText = '';
+              previewText.textContent = '聆聽中...';
+            }
+          }
+        } catch (err) {
+          console.error('解析訊息錯誤:', err);
+        }
+      };
+
+      ws.onerror = (err) => {
+        console.error('WebSocket 錯誤:', err);
+        setStatus('error', '連線發生錯誤');
+      };
+
+      ws.onclose = (ev) => {
+        clearTimeout(reconnectTimeout);
+        if (isRecording && !isManualStop) {
+          // 非預期斷線，2 秒後嘗試自動重連
+          setStatus('reconnecting', `斷線 (${ev.code})，重連中...`);
+          setTimeout(() => {
+            if (isRecording && !isManualStop) {
+              connectWebSocket(true);
+            }
+          }, 2000);
+        }
+      };
+    }
+
+    function scheduleAutoReconnect() {
+      clearTimeout(reconnectTimeout);
+      reconnectTimeout = setTimeout(() => {
+        if (isRecording && !isManualStop) {
+          triggerSeamlessReconnect();
+        }
+      }, RECONNECT_MS);
+    }
+
+    function triggerSeamlessReconnect() {
+      clearTimeout(reconnectTimeout);
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+        } catch (_) {}
+        const oldWs = ws;
+        ws = null;
+        oldWs.onclose = null;
+        oldWs.close();
+      }
+      connectWebSocket(true);
+    }
+
+    // ====== 開始 / 停止錄音 ======
+    async function startRecording() {
+      saveSettings();
+      const apiKey = apiKeyInput.value.trim();
+      if (!apiKey) {
+        showToast('請先在設定貼上 Google AI Studio API Key');
+        settingsDrawer.classList.remove('collapsed');
+        apiKeyInput.focus();
+        return;
+      }
+
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        });
+      } catch (err) {
+        console.error(err);
+        showToast('無法存取麥克風，請確認瀏覽器權限與 HTTPS 網址');
+        return;
+      }
+
+      isRecording = true;
+      isManualStop = false;
+      startTimestamp = Date.now();
+      timerText.textContent = '00:00';
+      clearInterval(timerInterval);
+      timerInterval = setInterval(updateTimer, 1000);
+
+      // 自動收合設定抽屜，讓小視窗空間最大化
+      settingsDrawer.classList.add('collapsed');
+      startStopBtn.textContent = autoDownloadCheck.checked ? '停止並下載' : '停止錄音';
+      startStopBtn.classList.remove('primary');
+      startStopBtn.classList.add('danger');
+      previewText.textContent = '正在連線至 Gemini...';
+
+      // 啟動音訊擷取管線
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioContextClass();
+      if (audioCtx.state === 'suspended') {
+        await audioCtx.resume();
+      }
+
+      sourceNode = audioCtx.createMediaStreamSource(mediaStream);
+      // 使用 4096 bufferSize（在 48kHz 下約 85ms 傳送一次，符合官方建議的 ~100ms chunk）
+      processorNode = audioCtx.createScriptProcessor(4096, 1, 1);
+
+      processorNode.onaudioprocess = (e) => {
+        if (!isRecording || !ws || ws.readyState !== WebSocket.OPEN) return;
+        const inputData = e.inputBuffer.getChannelData(0);
+        const pcm16 = downsampleTo16k(inputData, audioCtx.sampleRate);
+        const base64Audio = int16ToBase64(pcm16);
+
+        ws.send(JSON.stringify({
+          realtimeInput: {
+            audio: {
+              data: base64Audio,
+              mimeType: 'audio/pcm;rate=16000'
+            }
+          }
+        }));
+      };
+
+      // 靜音輸出避免回音
+      silenceGain = audioCtx.createGain();
+      silenceGain.gain.value = 0;
+
+      sourceNode.connect(processorNode);
+      processorNode.connect(silenceGain);
+      silenceGain.connect(audioCtx.destination);
+
+      connectWebSocket(false);
+    }
+
+    async function stopRecording() {
+      isManualStop = true;
+      isRecording = false;
+      clearTimeout(reconnectTimeout);
+      clearInterval(timerInterval);
+
+      startStopBtn.disabled = true;
+      setStatus('', '正在收尾最後一句...');
+
+      // 停止麥克風音軌
+      if (processorNode) {
+        processorNode.disconnect();
+        processorNode = null;
+      }
+      if (sourceNode) {
+        sourceNode.disconnect();
+        sourceNode = null;
+      }
+      if (silenceGain) {
+        silenceGain.disconnect();
+        silenceGain = null;
+      }
+      if (audioCtx) {
+        try { await audioCtx.close(); } catch (_) {}
+        audioCtx = null;
+      }
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(t => t.stop());
+        mediaStream = null;
+      }
+
+      // 通知 Gemini 音訊結束，多等 800ms 讓最後一句定案回來
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+        } catch (_) {}
+        await new Promise(r => setTimeout(r, 800));
+        try { ws.close(); } catch (_) {}
+      }
+      ws = null;
+
+      // 若底部仍有未定案殘句，一併收錄避免漏掉最後半句
+      if (currentInterimText && currentInterimText.trim()) {
+        appendFinalSegment(currentInterimText.trim());
+        currentInterimText = '';
+      }
+
+      previewText.textContent = '已停止錄音';
+      setStatus('', '已停止');
+      startStopBtn.textContent = '開始錄音';
+      startStopBtn.classList.remove('danger');
+      startStopBtn.classList.add('primary');
+      startStopBtn.disabled = false;
+
+      // 自動下載定案版本
+      if (autoDownloadCheck.checked && finalizedSegments.length > 0) {
+        downloadTranscript(true);
+      }
+    }
+
+    startStopBtn.addEventListener('click', () => {
+      if (isRecording) {
+        stopRecording();
+      } else {
+        startRecording();
+      }
+    });
+
+    loadSavedSettings();
+  </script>
+</body>
+</html>
